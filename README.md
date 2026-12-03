@@ -47,6 +47,18 @@ Instead of sending constant full-resolution screenshots to heavy cloud models, M
 
 ---
 
+## Work hours for MCP agents
+
+From this checkout, register the local server with Codex (requires `uv`):
+
+```sh
+codex mcp add myday -- "$(command -v uv)" run "$PWD/scripts/myday_mcp.py"
+```
+
+Other stdio MCP clients can launch the same command with absolute paths. In a new agent session, ask “When do I usually work on Thursdays?” The `get_work_windows` tool accepts an optional English weekday and reads the MyDay database in read-only mode. It returns up to three local one-hour windows, with the number of supporting dates and average recorded minutes on those dates. Only aggregate values reach the agent.
+
+The estimate uses the last 28 complete local days and counts Work, Development, Writing, Research, and Design cards. A qualifying hour needs at least 15 recorded minutes on each of two distinct dates. Windows rank by number of qualifying dates, then average minutes. Missing or sparse history produces an empty result. Calendar availability and explicitly stated preferences must be checked separately.
+
 ## 🏗️ Architecture
 
 ```mermaid
