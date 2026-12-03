@@ -55,9 +55,9 @@ From this checkout, register the local server with Codex (requires `uv`):
 codex mcp add myday -- "$(command -v uv)" run "$PWD/scripts/myday_mcp.py"
 ```
 
-Other stdio MCP clients can launch the same command with absolute paths. In a new agent session, ask “When do I usually work on Thursdays?” The `get_work_windows` tool accepts an optional English weekday and reads the MyDay database in read-only mode. It returns up to three local one-hour windows, with the number of supporting dates and average recorded minutes on those dates. Only aggregate values reach the agent.
+Other stdio MCP clients can launch the same command with absolute paths. For questions about working hours, agents can call `get_activity_blocks` with an inclusive local date range, for example `{"start_date":"2026-11-23","end_date":"2026-11-29"}`. One date selects a single day. Omitting both selects today.
 
-The estimate uses the last 28 complete local days and counts Work, Development, Writing, Research, and Design cards. A qualifying hour needs at least 15 recorded minutes on each of two distinct dates. Windows rank by number of qualifying dates, then average minutes. Missing or sparse history produces an empty result. Calendar availability and explicitly stated preferences must be checked separately.
+The tool returns each overlapping timeline card in chronological order with its ID, original start and end timestamps (including UTC offsets), and recorded category. Agents can use these intervals to choose suitable times themselves. All three tools open the local database in read-only mode.
 
 Two more tools accept a local date (`day` in YYYY-MM-DD format) and default to today:
 

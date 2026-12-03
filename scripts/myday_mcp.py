@@ -5,75 +5,22 @@
 """Local stdio MCP server for MyDay's recorded work patterns."""
 
 import sqlite3
-from collections import defaultdict
 from contextlib import closing
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
 
 server = FastMCP("MyDay")
 DATABASE = Path.home() / "Library/Application Support/MyDay/myday.sqlite"
-WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
-def summarize(database: Path, today: date, weekday: Optional[str]) -> dict:
-    since = today - timedelta(days=28)
-    start = datetime.combine(since, time.min).timestamp()
-    end = datetime.combine(today, time.min).timestamp()
-    result = dict(period_start=str(since), period_end_exclusive=str(today),
-                  time_basis="Mac local time", weekday=weekday, windows=[])
-    if not database.exists():
-        return dict(result, status="no_database")
-
-    query = """
-        SELECT start_time, end_time FROM timeline_cards
-        WHERE end_time > ? AND start_time < ? AND end_time > start_time
-          AND category IN ('Work', 'Development', 'Writing', 'Research', 'Design')
-        ORDER BY start_time
-    """
-    seconds = defaultdict(lambda: defaultdict(float))
-    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-        covered_until = start
-        for card_start, card_end in db.execute(query, (start, end)):
-            cursor = max(covered_until, card_start)
-            stop = min(end, card_end)
-            while cursor < stop:
-                local = datetime.fromtimestamp(cursor)
-                next_hour = cursor + 3600 - (local.minute * 60 + local.second + local.microsecond / 1e6)
-                boundary = min(stop, next_hour)
-                if weekday is None or WEEKDAYS[local.weekday()] == weekday:
-                    seconds[local.hour][local.date()] += boundary - cursor
-                cursor = boundary
-            covered_until = max(covered_until, stop)
-
-    windows = []
-    for hour, days in seconds.items():
-        minutes = [min(s, 3600) / 60 for s in days.values() if s >= 900]
-        if len(minutes) >= 2:
-            windows.append(dict(start_hour=hour, end_hour=hour + 1, days_observed=len(minutes),
-                                average_minutes=round(sum(minutes) / len(minutes), 1)))
-    windows.sort(key=lambda w: (-w['days_observed'], -w['average_minutes'], w['start_hour']))
-    return dict(result, status="ok" if windows else "insufficient_history", windows=windows[:3])
-
-
-@server.tool()
-def get_work_windows(weekday: Optional[Literal['Monday', 'Tuesday', 'Wednesday', 'Thursday',
-                                              'Friday', 'Saturday', 'Sunday']] = None) -> dict:
-    """Suggest up to three local one-hour work windows from the last 28 complete days.
-
-    Optionally restrict observations to a weekday. Each window had at least 15 minutes
-    of work-related timeline cards on two or more distinct dates. Treat these historical
-    patterns as suggestions. Current availability and personal preferences require confirmation.
-    """
-    return summarize(DATABASE, date.today(), weekday)
-
-
-def daily_rows(day: date, query: str):
-    """Use the same local start-of-day boundaries as the timeline view."""
-    start = datetime.combine(day, time.min).timestamp()
-    end = datetime.combine(day + timedelta(days=1), time.min).timestamp()
+def period_rows(first_day: date, last_day: date, query: str):
+    if last_day < first_day:
+        raise ValueError("end_date must be on or after start_date")
+    start = datetime.combine(first_day, time.min).timestamp()
+    end = datetime.combine(last_day + timedelta(days=1), time.min).timestamp()
     if not DATABASE.exists():
         return "no_database", []
     with closing(sqlite3.connect(DATABASE.as_uri() + "?mode=ro", uri=True)) as db:
@@ -82,10 +29,33 @@ def daily_rows(day: date, query: str):
 
 
 @server.tool()
+def get_activity_blocks(start_date: Optional[date] = None, end_date: Optional[date] = None) -> dict:
+    """Return original activity intervals and categories in chronological order.
+
+    Dates are inclusive in Mac local time. Supply both for a range, either for a
+    single day, or neither for today. Blocks crossing a boundary retain their
+    original timestamps. All recorded categories are included.
+    """
+    first_day = start_date or end_date or date.today()
+    last_day = end_date or first_day
+    status, rows = period_rows(first_day, last_day, """
+        SELECT id, start_time, end_time, category FROM timeline_cards
+        WHERE start_time < ?2 AND (start_time >= ?1 OR end_time > ?1)
+        ORDER BY start_time, id
+    """)
+    blocks = [
+        dict(id=card_id, start=datetime.fromtimestamp(start).astimezone().isoformat(),
+             end=datetime.fromtimestamp(end).astimezone().isoformat(), category=category)
+        for card_id, start, end, category in rows
+    ]
+    return dict(start_date=str(first_day), end_date=str(last_day), status=status, blocks=blocks)
+
+
+@server.tool()
 def get_day_summary(day: Optional[date] = None) -> dict:
     """Get card count, frame count and recorded seconds by category for a local date (default today)."""
     day = day or date.today()
-    status, rows = daily_rows(day, """
+    status, rows = period_rows(day, day, """
         SELECT category, count(*), sum(frame_count), sum(max(1, end_time - start_time))
         FROM timeline_cards WHERE start_time >= ? AND start_time < ?
         GROUP BY category ORDER BY 4 DESC, category
@@ -100,7 +70,7 @@ def get_day_summary(day: Optional[date] = None) -> dict:
 def get_app_usage(day: Optional[date] = None) -> dict:
     """List apps by recorded usage in seconds for a local date (default today)."""
     day = day or date.today()
-    status, rows = daily_rows(day, """
+    status, rows = period_rows(day, day, """
         SELECT json_extract(u.value, '$.appName') AS name,
                json_extract(u.value, '$.bundleId') AS bundle,
                sum(json_extract(u.value, '$.durationSeconds')) AS seconds
