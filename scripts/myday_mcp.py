@@ -70,5 +70,50 @@ def get_work_windows(weekday: Optional[Literal['Monday', 'Tuesday', 'Wednesday',
     return summarize(DATABASE, date.today(), weekday)
 
 
+def daily_rows(day: date, query: str):
+    """Use the same local start-of-day boundaries as the timeline view."""
+    start = datetime.combine(day, time.min).timestamp()
+    end = datetime.combine(day + timedelta(days=1), time.min).timestamp()
+    if not DATABASE.exists():
+        return "no_database", []
+    with closing(sqlite3.connect(DATABASE.as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute(query, (start, end)).fetchall()
+    return ("ok" if rows else "no_data"), rows
+
+
+@server.tool()
+def get_day_summary(day: Optional[date] = None) -> dict:
+    """Get card count, frame count and recorded seconds by category for a local date (default today)."""
+    day = day or date.today()
+    status, rows = daily_rows(day, """
+        SELECT category, count(*), sum(frame_count), sum(max(1, end_time - start_time))
+        FROM timeline_cards WHERE start_time >= ? AND start_time < ?
+        GROUP BY category ORDER BY 4 DESC, category
+    """)
+    return dict(date=str(day), status=status, cards=sum(r[1] for r in rows),
+                frames=sum(r[2] or 0 for r in rows), seconds=sum(r[3] for r in rows),
+                categories=[dict(category=category, seconds=seconds)
+                            for category, _, _, seconds in rows])
+
+
+@server.tool()
+def get_app_usage(day: Optional[date] = None) -> dict:
+    """List apps by recorded usage in seconds for a local date (default today)."""
+    day = day or date.today()
+    status, rows = daily_rows(day, """
+        SELECT json_extract(u.value, '$.appName') AS name,
+               json_extract(u.value, '$.bundleId') AS bundle,
+               sum(json_extract(u.value, '$.durationSeconds')) AS seconds
+        FROM timeline_cards AS c
+        JOIN json_each(CASE WHEN json_valid(c.app_usages) THEN c.app_usages END) AS u
+        WHERE start_time >= ? AND start_time < ? AND u.type = 'object'
+        GROUP BY coalesce(nullif(bundle, ''), name)
+        ORDER BY seconds DESC, name, bundle
+    """)
+    return dict(date=str(day), status=status,
+                apps=[dict(app=name, bundle_id=bundle, seconds=seconds)
+                      for name, bundle, seconds in rows])
+
+
 if __name__ == "__main__":
     server.run(transport="stdio")
