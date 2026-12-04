@@ -135,7 +135,7 @@ public final class TimelapseGenerator: @unchecked Sendable {
         guard let pixelData = CVPixelBufferGetBaseAddress(buffer) else { return nil }
 
         let rgbColorSpace = CGColorSpaceCreateDeviceRGB()
-        let context = CGContext(
+        guard let context = CGContext(
             data: pixelData,
             width: width,
             height: height,
@@ -143,9 +143,13 @@ public final class TimelapseGenerator: @unchecked Sendable {
             bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
             space: rgbColorSpace,
             bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue
-        )
+        ) else { return nil }
 
-        context?.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let canvas = CGRect(x: 0, y: 0, width: width, height: height)
+        let source = CGSize(width: image.width, height: image.height)
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(canvas)
+        context.draw(image, in: AVMakeRect(aspectRatio: source, insideRect: canvas))
         return buffer
     }
 }

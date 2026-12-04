@@ -1,10 +1,79 @@
 import Testing
 import Foundation
+import AppKit
+import AVFoundation
 import CoreGraphics
 @testable import MyDay
 
 @Suite("MyDay Core Engine Tests")
 struct MyDayTests {
+
+    @Test("Capture follows the front window across displays in global coordinates")
+    func activeDisplaySelection() {
+        let displays: [(id: CGDirectDisplayID, bounds: CGRect)] = [
+            (2, CGRect(x: -800, y: -200, width: 800, height: 1000)),
+            (1, CGRect(x: 0, y: 0, width: 1200, height: 800))
+        ]
+        let cursor = CGPoint(x: 100, y: 100)
+        func selected(_ x: Int) -> CGDirectDisplayID {
+            ScreenCaptureManager.selectDisplay(
+                from: displays, windowBounds: CGRect(x: x, y: 0, width: 400, height: 300),
+                cursor: cursor, mainID: 1
+            )
+        }
+        #expect(selected(-300) == 2)
+        #expect(selected(-200) == 1)
+        #expect(selected(-100) == 1)
+        #expect(ScreenCaptureManager.selectDisplay(
+            from: displays, windowBounds: nil, cursor: CGPoint(x: -50, y: -50), mainID: 1
+        ) == 2)
+        #expect(ScreenCaptureManager.selectDisplay(
+            from: [displays[1]], windowBounds: displays[0].bounds, cursor: nil, mainID: 1
+        ) == 1)
+    }
+
+    @Test("Daily timelapse fits a portrait screenshot into a landscape video")
+    func mixedOrientationTimelapse() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        func whiteFrame(width: Int, height: Int) throws -> URL {
+            let context = try #require(CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ))
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            let image = try #require(context.makeImage())
+            let jpeg = try #require(NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:]))
+            let url = directory.appendingPathComponent("frame_\(width).jpg")
+            try jpeg.write(to: url)
+            return url
+        }
+
+        let landscape = try whiteFrame(width: 320, height: 160)
+        let portrait = try whiteFrame(width: 160, height: 320)
+        let url = try await TimelapseGenerator().generateTimelapseVideo(
+            frameURLs: [landscape, portrait, landscape],
+            outputURL: directory.appendingPathComponent("day.mp4"), fps: 10
+        )
+        let reader = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        reader.requestedTimeToleranceBefore = .zero
+        reader.requestedTimeToleranceAfter = .zero
+        let (image, _) = try await reader.image(at: CMTime(value: 1, timescale: 10))
+        #expect(image.width == 320)
+        #expect(image.height == 160)
+        let pixels = NSBitmapImageRep(cgImage: image)
+        func red(at x: Int) throws -> CGFloat {
+            try #require(pixels.colorAt(x: x, y: 80)?.usingColorSpace(.deviceRGB)).redComponent
+        }
+        // The portrait frame occupies the middle 80 pixels of the 320-pixel canvas.
+        #expect(try red(at: 115) < 0.1)
+        #expect(try red(at: 125) > 0.9)
+        #expect(try red(at: 195) > 0.9)
+        #expect(try red(at: 205) < 0.1)
+    }
 
     // MARK: - Frame Differencer Tests
 

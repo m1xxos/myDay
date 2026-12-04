@@ -43,6 +43,7 @@ public final class AppState: ObservableObject {
     private var dailyCleanupTimer: Timer?
     private var lastCaptureTime: Date = Date()
     private var lastSavedFrameTime: Date?
+    private var lastSavedDisplayID: CGDirectDisplayID?
     private let db = DatabaseManager.shared
     private let captureManager = ScreenCaptureManager.shared
     private let idleMonitor = IdleMonitor.shared
@@ -360,13 +361,18 @@ public final class AppState: ObservableObject {
         let sliceDuration = max(1.0, min(timeSinceLast, Double(settings.captureIntervalSeconds * 1.5)))
 
         // 5. Screen Capture
-        let cgImage = await captureManager.captureMainDisplay()
+        let capture = await captureManager.captureDisplay(for: context)
         var recordedFrame: RecordedFrame? = nil
 
-        if let cgImage = cgImage {
+        if let capture {
+            let cgImage = capture.image
             // Auto-clear permission banner if a frame is successfully captured
             if !self.hasScreenPermission {
                 self.hasScreenPermission = true
+            }
+
+            if lastSavedDisplayID != capture.displayID {
+                differencer.reset()
             }
 
             // Perceptual Diff check
@@ -379,6 +385,7 @@ public final class AppState: ObservableObject {
 
             if shouldSaveFrame {
                 if let savedPath = storage.saveFrame(image: cgImage, timestamp: now) {
+                    self.lastSavedDisplayID = capture.displayID
                     self.lastSavedFrameTime = now
                     recordedFrame = RecordedFrame(
                         timestamp: now,
@@ -414,10 +421,12 @@ public final class AppState: ObservableObject {
         let isBlocked = (settings.excludePrivateBrowsing && context.isPrivateBrowsing) || windowTracker.isSystemLockOrScreensaver(context: context)
 
         if !isBlocked {
-            let cgImage = await captureManager.captureMainDisplay()
+            let capture = await captureManager.captureDisplay(for: context)
             var frame: RecordedFrame? = nil
-            if let cgImage = cgImage {
-                if let savedPath = storage.saveFrame(image: cgImage, timestamp: Date()) {
+            if let capture {
+                if let savedPath = storage.saveFrame(image: capture.image, timestamp: Date()) {
+                    if lastSavedDisplayID != capture.displayID { differencer.reset() }
+                    lastSavedDisplayID = capture.displayID
                     frame = RecordedFrame(
                         timestamp: Date(),
                         filePath: savedPath,

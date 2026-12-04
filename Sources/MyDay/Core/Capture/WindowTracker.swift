@@ -6,6 +6,7 @@ public struct WindowContext: Sendable {
     public let appName: String
     public let bundleId: String
     public let windowTitle: String
+    public let windowBounds: CGRect?
     public let timestamp: Date
     public let isPrivateBrowsing: Bool
 
@@ -13,12 +14,14 @@ public struct WindowContext: Sendable {
         appName: String,
         bundleId: String,
         windowTitle: String,
+        windowBounds: CGRect? = nil,
         timestamp: Date = Date(),
         isPrivateBrowsing: Bool = false
     ) {
         self.appName = appName
         self.bundleId = bundleId
         self.windowTitle = windowTitle
+        self.windowBounds = windowBounds
         self.timestamp = timestamp
         self.isPrivateBrowsing = isPrivateBrowsing
     }
@@ -33,13 +36,19 @@ public final class WindowTracker: @unchecked Sendable {
         let bundleId = frontApp?.bundleIdentifier ?? "com.apple.finder"
         let pid = frontApp?.processIdentifier ?? 0
 
-        let windowTitle = getActiveWindowTitle(for: pid) ?? appName
+        let window = frontWindow(for: pid)
+        let title = window?[kCGWindowName as String] as? String
+        let windowTitle = (title?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? title : nil) ?? appName
+        let bounds = (window?[kCGWindowBounds as String] as? NSDictionary).flatMap {
+            CGRect(dictionaryRepresentation: $0)
+        }
         let isPrivate = isPrivateBrowsing(appName: appName, bundleId: bundleId, windowTitle: windowTitle)
 
         return WindowContext(
             appName: appName,
             bundleId: bundleId,
             windowTitle: windowTitle,
+            windowBounds: bounds,
             isPrivateBrowsing: isPrivate
         )
     }
@@ -169,7 +178,7 @@ public final class WindowTracker: @unchecked Sendable {
         return false
     }
 
-    private func getActiveWindowTitle(for pid: pid_t) -> String? {
+    private func frontWindow(for pid: pid_t) -> [String: Any]? {
         guard pid > 0 else { return nil }
 
         // 1. Try CGWindowListCopyWindowInfo
@@ -178,18 +187,9 @@ public final class WindowTracker: @unchecked Sendable {
             return nil
         }
 
-        for window in windowListInfo {
-            if let windowPID = window[kCGWindowOwnerPID as String] as? pid_t, windowPID == pid {
-                // Layer 0 is standard application window
-                if let layer = window[kCGWindowLayer as String] as? Int, layer == 0 {
-                    if let title = window[kCGWindowName as String] as? String, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        return title
-                    }
-                }
-            }
+        return windowListInfo.first { window in
+            window[kCGWindowOwnerPID as String] as? pid_t == pid &&
+                window[kCGWindowLayer as String] as? Int == 0
         }
-
-        return nil
     }
 }
-
