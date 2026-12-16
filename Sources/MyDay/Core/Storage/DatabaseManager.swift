@@ -120,10 +120,13 @@ public final class DatabaseManager: @unchecked Sendable {
     }
 
     public func fetchCards(for date: Date) -> [TimelineCard] {
+        fetchCards(in: Calendar.current.dateInterval(of: .day, for: date)!)
+    }
+
+    public func fetchCards(in interval: DateInterval) -> [TimelineCard] {
         queue.sync {
-            let calendar = Calendar.current
-            let startOfDay = calendar.startOfDay(for: date).timeIntervalSince1970
-            let endOfDay = (calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date)) ?? date).timeIntervalSince1970
+            let startOfDay = interval.start.timeIntervalSince1970
+            let endOfDay = interval.end.timeIntervalSince1970
 
             let sql = """
             SELECT id, start_time, end_time, title, summary, category, tags,

@@ -8,13 +8,6 @@ public struct SidebarView: View {
         self.appState = appState
     }
 
-    private var totalDurationString: String {
-        let total = appState.cards.reduce(0.0) { $0 + $1.duration }
-        let h = Int(total) / 3600
-        let m = (Int(total) % 3600) / 60
-        return "\(h)ч \(m)м"
-    }
-
     private func durationString(for duration: TimeInterval) -> String {
         let h = Int(duration) / 3600
         let m = (Int(duration) % 3600) / 60
@@ -25,18 +18,12 @@ public struct SidebarView: View {
         }
     }
 
-    private var categoryBreakdown: [(category: ActivityCategory, duration: TimeInterval, percentage: Int)] {
-        let total = max(1, appState.cards.reduce(0.0) { $0 + $1.duration })
-        var map: [ActivityCategory: TimeInterval] = [:]
-        for card in appState.cards {
-            map[card.category, default: 0] += card.duration
-        }
-        return map.sorted(by: { $0.value > $1.value }).map {
-            ($0.key, $0.value, Int(($0.value / total) * 100))
-        }
-    }
-
     public var body: some View {
+        let stats = ActivityStats(appState.cards)
+        let totalDurationString = durationString(for: stats.totalDuration)
+        let categoryBreakdown = stats.categoryStats.map {
+            (category: $0.category, duration: $0.duration, percentage: Int($0.percentage))
+        }
         VStack(alignment: .leading, spacing: 18) {
             // Space for macOS traffic lights
             Spacer()

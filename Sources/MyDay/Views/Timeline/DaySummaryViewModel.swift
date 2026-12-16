@@ -2,14 +2,14 @@ import Foundation
 import SwiftUI
 import AVFoundation
 
-public struct DayCategoryStat: Identifiable {
+public struct DayCategoryStat: Identifiable, Sendable {
     public var id: ActivityCategory { category }
     public let category: ActivityCategory
     public let duration: TimeInterval
     public let percentage: Double
 }
 
-public struct DayAppStat: Identifiable {
+public struct DayAppStat: Identifiable, Sendable {
     public var id: String { bundleId.isEmpty ? appName : bundleId }
     public let appName: String
     public let bundleId: String
@@ -97,52 +97,17 @@ public final class DaySummaryViewModel: ObservableObject {
     }
     
     public func loadSummary(cards: [TimelineCard], date: Date, appState: AppState) {
+        isLoadingTasks = false
         self.totalCardsCount = cards.count
-        self.totalDuration = cards.reduce(0.0) { $0 + $1.duration }
+        let stats = ActivityStats(cards)
+        totalDuration = stats.totalDuration
+        categoryStats = stats.categoryStats
+        topApps = stats.topApps
         self.totalFramesCount = cards.reduce(0) { $0 + $1.frameCount }
         
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd"
         self.currentDateKey = df.string(from: date)
-
-        // 1. Calculate Category Distribution
-        var categoryDurations: [ActivityCategory: TimeInterval] = [:]
-        for card in cards {
-            categoryDurations[card.category, default: 0] += card.duration
-        }
-        
-        let totalTime = max(1.0, self.totalDuration)
-        self.categoryStats = categoryDurations.map { cat, dur in
-            DayCategoryStat(
-                category: cat,
-                duration: dur,
-                percentage: (dur / totalTime) * 100.0
-            )
-        }.sorted { $0.duration > $1.duration }
-        
-        // 2. Calculate Top App Usages
-        var appDurations: [String: (appName: String, bundleId: String, duration: TimeInterval)] = [:]
-        for card in cards {
-            for usage in card.appUsages {
-                let key = usage.bundleId.isEmpty ? usage.appName : usage.bundleId
-                if var existing = appDurations[key] {
-                    existing.duration += usage.durationSeconds
-                    appDurations[key] = existing
-                } else {
-                    appDurations[key] = (usage.appName, usage.bundleId, usage.durationSeconds)
-                }
-            }
-        }
-        
-        let totalAppTime = max(1.0, appDurations.values.reduce(0.0) { $0 + $1.duration })
-        self.topApps = appDurations.values.map { item in
-            DayAppStat(
-                appName: item.appName,
-                bundleId: item.bundleId,
-                duration: item.duration,
-                percentage: (item.duration / totalAppTime) * 100.0
-            )
-        }.sorted { $0.duration > $1.duration }
 
         // 3. Load or Extract Unfinished Tasks
         loadUnfinishedTasks(cards: cards, dateKey: self.currentDateKey, appState: appState)
@@ -190,6 +155,7 @@ public final class DaySummaryViewModel: ObservableObject {
                     )
 
                     await MainActor.run {
+                        guard self.currentDateKey == dateKey else { return }
                         self.isLoadingTasks = false
                         if !aiTasks.isEmpty {
                             // Preserve completion checkmarks if user already checked off items
@@ -207,6 +173,7 @@ public final class DaySummaryViewModel: ObservableObject {
                 } catch {
                     print("[DaySummary] AI task extraction error: \(error.localizedDescription)")
                     await MainActor.run {
+                        guard self.currentDateKey == dateKey else { return }
                         self.isLoadingTasks = false
                     }
                 }
@@ -257,11 +224,14 @@ public final class DaySummaryViewModel: ObservableObject {
         }
     }
     
+    private var videoTask: Task<Void, Never>?
+
     private func compileVideo(cards: [TimelineCard]) {
         guard !cards.isEmpty else { return }
         
         isGeneratingVideo = true
-        Task {
+        videoTask = Task {
+            guard !Task.isCancelled else { return }
             var allFrames: [URL] = []
             for card in cards {
                 let frames = TimelapseStorage.shared.getFrames(between: card.startTime, and: card.endTime)
@@ -269,11 +239,13 @@ public final class DaySummaryViewModel: ObservableObject {
             }
             
             await MainActor.run {
+                guard !Task.isCancelled else { return }
                 self.totalVideoFrames = allFrames.count
             }
             
             guard !allFrames.isEmpty else {
                 await MainActor.run {
+                    guard !Task.isCancelled else { return }
                     self.isGeneratingVideo = false
                 }
                 return
@@ -285,8 +257,10 @@ public final class DaySummaryViewModel: ObservableObject {
             do {
                 // 10 fps default for readable, smooth keyframe timelapse playback
                 let videoURL = try await TimelapseGenerator.shared.generateTimelapseVideo(frameURLs: allFrames, outputURL: outURL, fps: 10)
+                guard !Task.isCancelled else { return }
                 let p = AVPlayer(url: videoURL)
                 await MainActor.run {
+                    guard !Task.isCancelled else { return }
                     self.videoPlayer = p
                     self.isGeneratingVideo = false
                     self.isPlaying = true
@@ -316,6 +290,7 @@ public final class DaySummaryViewModel: ObservableObject {
             } catch {
                 print("[DaySummary] Video error: \(error)")
                 await MainActor.run {
+                    guard !Task.isCancelled else { return }
                     self.isGeneratingVideo = false
                 }
             }
@@ -342,6 +317,9 @@ public final class DaySummaryViewModel: ObservableObject {
     }
     
     public func cleanup() {
+        videoTask?.cancel()
+        isGeneratingVideo = false
+        totalVideoFrames = 0
         if let token = timeObserverToken {
             self.videoPlayer?.removeTimeObserver(token)
             timeObserverToken = nil

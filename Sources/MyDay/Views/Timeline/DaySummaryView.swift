@@ -70,81 +70,57 @@ public struct DaySummaryView: View {
         self.appState = appState
     }
 
-    private var formattedDate: String {
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "ru_RU")
-        df.dateFormat = "d MMMM yyyy"
-        return df.string(from: appState.selectedDate)
+    private final class Selection: ObservableObject {
+        @Published var period = SummaryPeriod.day
+        @Published var anchor: Date?
     }
+    @StateObject private var ui = Selection()
 
     public var body: some View {
+        let date = ui.anchor ?? appState.selectedDate
+        let range = ui.period.range(date)
         VStack(spacing: 0) {
-            // Header Bar
-            HStack(alignment: .center, spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "film.stack.fill")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(.accentColor)
-
-                    Text("Итоги дня")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundColor(.primary)
-
-                    Text("·")
-                        .foregroundColor(.secondary.opacity(0.4))
-
-                    Text(formattedDate)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.secondary)
-                }
-
+            HStack(spacing: 14) {
+                Label("Итоги", systemImage: "film.stack.fill").font(.headline)
+                Picker("Период", selection: $ui.period) {
+                    ForEach(SummaryPeriod.allCases, id: \.self) { Text($0.rawValue) }
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 260)
                 Spacer()
-
-                HStack(spacing: 8) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "square.stack.3d.down.right.fill")
-                            .font(.system(size: 10))
-                        Text("\(vm.totalCardsCount) блоков")
-                            .font(.system(size: 11, weight: .medium))
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.white.opacity(0.06))
-                    .clipShape(Capsule())
-                    .foregroundColor(.secondary)
-
-                    if vm.totalVideoFrames > 0 {
-                        HStack(spacing: 4) {
-                            Image(systemName: "photo.stack")
-                                .font(.system(size: 10))
-                            Text("\(vm.totalVideoFrames) кадров")
-                                .font(.system(size: 11, weight: .medium))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.06))
-                        .clipShape(Capsule())
-                        .foregroundColor(.secondary)
-                    }
-
-                    Button {
-                        appState.isShowingDaySummary = false
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 20))
-                            .foregroundColor(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
+                Button { ui.anchor = range.start.addingTimeInterval(-1) } label: { Image(systemName: "chevron.left") }
+                Text(ui.period.label(range)).font(.headline).frame(minWidth: 180)
+                Button { ui.anchor = range.end } label: { Image(systemName: "chevron.right") }
+                    .disabled(range.end > Date())
+                Spacer()
+                if ui.period == .day {
+                    Text("\(vm.totalCardsCount) блоков").foregroundStyle(.secondary)
                 }
+                Button { appState.isShowingDaySummary = false } label: {
+                    Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary)
+                }.keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .background(Color(NSColor.windowBackgroundColor))
-
+            .buttonStyle(.plain)
+            .padding(.horizontal, 20).padding(.vertical, 14)
             Divider()
-                .overlay(Color.white.opacity(0.08))
+            if ui.period == .day {
+                dayContent
+                    .onAppear { loadDay(date) }
+                    .onChange(of: date) { _, value in loadDay(value) }
+                    .onDisappear { vm.cleanup() }
+            } else {
+                PeriodSummaryView(appState: appState, period: ui.period, range: range)
+                    .id(range)
+            }
+        }
+        .frame(minWidth: 1040, idealWidth: 1120, maxWidth: 1300, minHeight: 640, idealHeight: 700, maxHeight: 850)
+    }
 
+    private func loadDay(_ date: Date) {
+        vm.cleanup()
+        appState.loadCards(for: date)
+        vm.loadSummary(cards: appState.cards, date: date, appState: appState)
+    }
+
+    private var dayContent: some View {
             // Main Stage: Large Video Stage (Left) & Rich Stats Sidebar (Right)
             HStack(spacing: 0) {
                 // Large Video Player Stage
@@ -508,14 +484,6 @@ public struct DaySummaryView: View {
                     }
                 )
             }
-        }
-        .frame(minWidth: 1040, idealWidth: 1120, maxWidth: 1300, minHeight: 640, idealHeight: 700, maxHeight: 850)
-        .onAppear {
-            vm.loadSummary(cards: appState.cards, date: appState.selectedDate, appState: appState)
-        }
-        .onDisappear {
-            vm.cleanup()
-        }
     }
 }
 

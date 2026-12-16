@@ -353,7 +353,7 @@ public struct TimelineFeedView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .help("Открыть итоги дня и видео-таймлапс")
+                .help("Итоги дня, недели и месяца")
 
                 // Export Obsidian ("В Obsidian")
                 Button {
