@@ -278,65 +278,6 @@ public struct TimelineFeedView: View {
                 .buttonStyle(.plain)
                 .help(appState.isPaused ? "Возобновить запись" : "Приостановить запись")
 
-                // Analyze Now ("Собрать блок")
-                Button {
-                    Task {
-                        await appState.triggerBatchAnalysis()
-                    }
-                } label: {
-                    if appState.isAnalyzing {
-                        HStack(spacing: 5) {
-                            ProgressView()
-                                .scaleEffect(0.6)
-                                .frame(width: 12, height: 12)
-                            Text("Анализ...")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
-                        .padding(.horizontal, 8)
-                        .frame(height: 30)
-                        .background(Color.white.opacity(0.06))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(Color.accentColor.opacity(0.4), lineWidth: 1)
-                        )
-                    } else {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(.accentColor)
-                            .frame(width: 30, height: 30)
-                            .background(Color.white.opacity(0.06))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(Color.accentColor.opacity(0.35), lineWidth: 1)
-                            )
-                    }
-                }
-                .buttonStyle(.plain)
-                .help("Собрать накопленные снимки в AI-блок")
-
-                // Consolidate fragmented sessions button ("Склеить дубли")
-                Button {
-                    appState.consolidateFragmentedCards()
-                } label: {
-                    Image(systemName: "arrow.triangle.merge")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.secondary)
-                        .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(0.04))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(Color.white.opacity(0.08), lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Склеить дублирующиеся активности за день")
-
                 // Day Summary ("Итоги дня")
                 Button {
                     appState.isShowingDaySummary = true
@@ -354,38 +295,6 @@ public struct TimelineFeedView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Итоги дня, недели и месяца")
-
-                // Export Obsidian ("В Obsidian")
-                Button {
-                    appState.copyObsidianDay()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "doc.on.doc.fill")
-                            .font(.system(size: 11, weight: .bold))
-                        Text("В Obsidian")
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
-                    .background(
-                        LinearGradient(
-                            colors: [Color.accentColor, Color.purple],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color.white.opacity(0.2), lineWidth: 1)
-                    )
-                    .shadow(color: Color.accentColor.opacity(0.35), radius: 6, x: 0, y: 2)
-                }
-                .buttonStyle(.plain)
-                .help("Скопировать журнал дня в буфер обмена для Obsidian")
 
                 // Inspector Toggle Button
                 Button {

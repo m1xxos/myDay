@@ -81,20 +81,6 @@ public struct ActivityInspectorView: View {
 
                 Spacer()
 
-                // Copy Obsidian
-                Button {
-                    appState.copyObsidianCard(card)
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                        .padding(5)
-                        .background(Color.white.opacity(0.05))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .help("Скопировать Markdown карточки")
-
                 // Delete Card Menu
                 Menu {
                     Button(role: .destructive) {
