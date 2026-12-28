@@ -1,4 +1,5 @@
 import Foundation
+import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -19,7 +20,26 @@ public final class SettingsViewModel: ObservableObject {
     @Published public var excludePrivateBrowsing: Bool = true
     @Published public var connectionStatus: String? = nil
 
+    @Published fileprivate var loginItemStatus = SMAppService.mainApp.status
+    @Published fileprivate var loginItemError: String?
+
     public init() {}
+
+    fileprivate func setLaunchAtLogin(_ enabled: Bool) {
+        let service = SMAppService.mainApp
+        defer { loginItemStatus = service.status }
+        loginItemError = nil
+
+        do {
+            if enabled {
+                try service.register()
+            } else {
+                try service.unregister()
+            }
+        } catch {
+            loginItemError = "Не удалось изменить запуск при входе: \(error.localizedDescription)"
+        }
+    }
 
     public func load(from settings: UserSettings) {
         self.engineMode = settings.engineMode
@@ -119,6 +139,32 @@ public struct SettingsView: View {
             .overlay(Divider(), alignment: .bottom)
 
             Form {
+                Section("Общие") {
+                    Toggle("Запускать MyDay при входе", isOn: Binding(
+                        get: { vm.loginItemStatus == .enabled || vm.loginItemStatus == .requiresApproval },
+                        set: { vm.setLaunchAtLogin($0) }
+                    ))
+
+                    if vm.loginItemStatus == .requiresApproval {
+                        Text("Подтвердите запуск MyDay при входе в настройках macOS.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("Открыть настройки macOS") {
+                            SMAppService.openSystemSettingsLoginItems()
+                        }
+                    }
+
+                    if let loginItemError = vm.loginItemError {
+                        Text(loginItemError)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+                .onAppear { vm.loginItemStatus = SMAppService.mainApp.status }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    vm.loginItemStatus = SMAppService.mainApp.status
+                }
+
                 // Section 1: Режим движка анализа
                 Section {
                     Picker("Режим работы:", selection: $vm.engineMode) {
